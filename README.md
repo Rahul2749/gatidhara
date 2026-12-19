@@ -1,0 +1,42 @@
+# Gatidhara
+
+Single-newspaper React reader and Express API. Use Node.js 24.12+ with npm. Run commands from the repository root.
+
+1. Run `npm ci` on a fresh checkout.
+2. Optionally run `node scripts/sample.ts` with Poppler's pdftoppm on PATH and the original six-page December 13 PDF named `New  Gatidhara 1-2.pdf` in this folder. This local fixture uses a fixed date and page count.
+3. Run `npm run dev` and open http://127.0.0.1:3000. Refresh after client edits. The sample appears in development until the first upload.
+4. Run `npm run build` then `npm start` to check the production bundle locally. The production server excludes the preview.
+
+## Layout
+
+- `client/src` contains the reader, archive, and publishing desk.
+- `server` serves the frontend, /api/health and /api/issues. Only published issue rows are returned.
+- `shared` contains the TypeScript issue contract.
+- `scripts` contains local preview tooling.
+- `data` stores the local SQLite database and preview images outside version control.
+
+## Publish an issue
+
+1. Install Poppler and put both `pdfinfo` and `pdftoppm` on PATH.
+2. Copy `.env.example` to `.env` and set `ADMIN_PASSWORD` to a strong password of at least 16 characters.
+3. Run `npm run dev`, then open http://127.0.0.1:3000/admin.
+4. Choose the publication date and upload a PDF with up to 40 pages and 64 MB.
+5. Open Preview when processing finishes, review the pages, and publish the version.
+
+Uploading a new PDF for the same date creates a separate revision. Publish it when ready to replace the existing issue. To restore an earlier version, open that revision's preview and publish it again.
+
+The app defaults to local storage. To use Cloudflare R2, set all four R2 variables in `.env` and use a private bucket with credentials scoped to that bucket. Express streams uploads to persistent local staging and stores the original PDF and generated images in R2 after processing. Public pages are served through Express, which checks the active published revision. Storage settings apply to the entire database. If changing storage for existing issues, copy its objects with the same keys before switching.
+
+Run one server instance against the persistent `DATA_DIR`. Back up its SQLite database and the configured media storage. The server listens on loopback by default. For deployment, terminate HTTPS at a reverse proxy pointing to the Express server and allow upload bodies of at least 64 MB. The production admin cookie requires HTTPS.
+
+## Docker deployment
+
+On the Ubuntu VPS, use a separate checkout at `/opt/gatidhara` and copy `.env.example` to `.env`. Set the admin password and, optionally, the four R2 credentials in that file. Docker Compose overrides the host, port and data directory, serves the app on `127.0.0.1:3001` and keeps the SQLite database, uploads and local media in the `gatidhara_data` volume.
+
+```bash
+docker compose config --quiet
+docker compose up -d --build --wait
+curl --fail http://127.0.0.1:3001/api/health
+```
+
+Set the production domain in a copy of `deploy/nginx/gatidhara.conf`, enable it in the host Nginx configuration, and configure HTTPS with Certbot. The GitHub Actions deployment workflow expects the checkout and `.env` to be present on the VPS and requires the repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS`.
