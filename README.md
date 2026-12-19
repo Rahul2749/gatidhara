@@ -25,13 +25,13 @@ Single-newspaper React reader and Express API. Use Node.js 24.12+ with npm. Run 
 
 Uploading a new PDF for the same date creates a separate revision. Publish it when ready to replace the existing issue. To restore an earlier version, open that revision's preview and publish it again.
 
-The app defaults to local storage. To use Cloudflare R2, set all four R2 variables in `.env` and use a private bucket with credentials scoped to that bucket. Express streams uploads to persistent local staging and stores the original PDF and generated images in R2 after processing. Public pages are served through Express, which checks the active published revision. Storage settings apply to the entire database. If changing storage for existing issues, copy its objects with the same keys before switching.
+The app defaults to local storage. To use Cloudflare R2, set all four R2 variables in `.env` and use a private bucket with credentials scoped to that bucket. To use Tigris, set `TIGRIS_ACCESS_KEY_ID`, `TIGRIS_SECRET_ACCESS_KEY` and `TIGRIS_BUCKET` instead, using credentials scoped to the private Tigris bucket. Configure only one provider at a time. Express streams uploads to persistent local staging and stores the original PDF and generated images in the configured storage after processing. Public pages are served through Express, which checks the active published revision. Storage settings apply to the entire database. If changing storage for existing issues, copy its objects with the same keys before switching.
 
 Run one server instance against the persistent `DATA_DIR`. Back up its SQLite database and the configured media storage. The server listens on loopback by default. For deployment, terminate HTTPS at a reverse proxy pointing to the Express server and allow upload bodies of at least 64 MB. The production admin cookie requires HTTPS.
 
 ## Docker deployment
 
-On the Ubuntu VPS, use a separate checkout at `/opt/gatidhara` and copy `.env.example` to `.env`. Set the admin password and, optionally, the four R2 credentials in that file. Docker Compose overrides the host, port and data directory, serves the app on `127.0.0.1:3001` and keeps the SQLite database, uploads and local media in the `gatidhara_data` volume.
+On the Ubuntu VPS, use a separate checkout at `/opt/gatidhara` and copy `.env.example` to `.env`. Set the admin password and, optionally, the settings for Cloudflare R2 or Tigris in that file. Docker Compose overrides the host, port and data directory, serves the app on `127.0.0.1:3001` and keeps the SQLite database, uploads and local media in the `gatidhara_data` volume.
 
 ```bash
 docker compose config --quiet
@@ -40,3 +40,19 @@ curl --fail http://127.0.0.1:3001/api/health
 ```
 
 Set the production domain in a copy of `deploy/nginx/gatidhara.conf`, enable it in the host Nginx configuration, and configure HTTPS with Certbot. The GitHub Actions deployment workflow expects the checkout and `.env` to be present on the VPS and requires the repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS`.
+
+### Migrate existing local media to a bucket
+
+Deploy the latest image while the app still uses local storage. Wait for any uploads and processing to finish. Keep a protected backup of `.env`, stop the app, and set the destination credentials in `.env`. During this brief maintenance period, run:
+
+```bash
+docker compose run --rm --no-deps app node scripts/migrate-local-media.ts
+```
+
+The script checks that every ready revision has all its local objects, copies the files in `DATA_DIR/media` using their original keys, and compares the SHA-256 hash of each remote object with its local copy. After the command succeeds, start the app with the new storage settings:
+
+```bash
+docker compose up -d --wait
+```
+
+Verify an existing issue and a new upload. Local media and the SQLite database remain in the persistent volume. If the migration fails before switching providers, restore the saved `.env` and start the app with local storage.

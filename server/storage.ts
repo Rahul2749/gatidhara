@@ -10,8 +10,22 @@ export interface Storage {
 }
 
 export function openStorage(directory: string): Storage {
-  const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET } = process.env
-  if (!R2_ACCOUNT_ID && !R2_ACCESS_KEY_ID && !R2_SECRET_ACCESS_KEY && !R2_BUCKET) {
+  const {
+    R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET,
+    TIGRIS_ACCESS_KEY_ID, TIGRIS_SECRET_ACCESS_KEY, TIGRIS_BUCKET
+  } = process.env
+  const r2Configured = R2_ACCOUNT_ID || R2_ACCESS_KEY_ID || R2_SECRET_ACCESS_KEY || R2_BUCKET
+  const tigrisConfigured = TIGRIS_ACCESS_KEY_ID || TIGRIS_SECRET_ACCESS_KEY || TIGRIS_BUCKET
+
+  if (tigrisConfigured) {
+    if (r2Configured) throw new Error('Configure either Cloudflare R2 or Tigris for storage.')
+    if (!TIGRIS_ACCESS_KEY_ID || !TIGRIS_SECRET_ACCESS_KEY || !TIGRIS_BUCKET) {
+      throw new Error('Set all three Tigris settings or leave them all empty.')
+    }
+    return openS3Storage('https://t3.storage.dev', TIGRIS_ACCESS_KEY_ID, TIGRIS_SECRET_ACCESS_KEY, TIGRIS_BUCKET)
+  }
+
+  if (!r2Configured) {
     return {
       async put(key, source) {
         const target = join(directory, key)
@@ -29,10 +43,15 @@ export function openStorage(directory: string): Storage {
   if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET) {
     throw new Error('Set all four R2 settings or leave them all empty for local storage.')
   }
+  return openS3Storage('https://' + R2_ACCOUNT_ID + '.r2.cloudflarestorage.com',
+    R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)
+}
+
+function openS3Storage(endpoint: string, accessKeyId: string, secretAccessKey: string, bucket: string): Storage {
   const client = new S3Client({
     region: 'auto',
-    endpoint: 'https://' + R2_ACCOUNT_ID + '.r2.cloudflarestorage.com',
-    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+    endpoint,
+    credentials: { accessKeyId, secretAccessKey },
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
     requestHandler: { requestTimeout: 120_000 }
@@ -43,14 +62,14 @@ export function openStorage(directory: string): Storage {
       const body = createReadStream(source)
       try {
         await client.send(new PutObjectCommand({
-          Bucket: R2_BUCKET, Key: key, Body: body, ContentType: contentType, ContentLength: length
+          Bucket: bucket, Key: key, Body: body, ContentType: contentType, ContentLength: length
         }))
       } finally {
         body.destroy()
       }
     },
     async get(key, signal) {
-      const object = await client.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }), { abortSignal: signal })
+      const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: signal })
       if (!object.Body) throw new Error('Storage returned an empty response.')
       return { body: object.Body as Readable, length: object.ContentLength }
     }
