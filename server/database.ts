@@ -36,6 +36,12 @@ export function openDatabase(directory: string) {
       id TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS daily_news (
+      url TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      headline TEXT NOT NULL CHECK(json_valid(headline))
+    );
+    CREATE INDEX IF NOT EXISTS daily_news_by_day ON daily_news(day);
     CREATE TABLE IF NOT EXISTS article_images (
       id TEXT PRIMARY KEY
     );

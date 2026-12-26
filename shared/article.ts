@@ -20,6 +20,15 @@ export type Draft = {
   version: number
 }
 export type Headline = Omit<Article, 'body'>
+export type Bulletin = {
+  title: string
+  url: string
+  source: string
+  language: 'hi' | 'mr'
+  area: 'तुमसर' | 'भंडारा' | 'महाराष्ट्र'
+  topic: 'शिक्षा' | 'कानून' | 'राजनीति'
+  publishedAt: string
+}
 export type Feed = {
   articles: Headline[]
   categories: string[]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { articlePath, type Article, type Feed, type Headline } from '../../shared/article'
+import { articlePath, type Article, type Feed, type Headline, type Bulletin } from '../../shared/article'
 import type { Issue } from '../../shared/issue'
 import { issuePath } from './issues'
 
@@ -14,6 +14,7 @@ function useNews<T>(url: string) {
     const controller = new AbortController()
     setData(undefined)
     setFailed(false)
+    if (!url) return
     fetch(url, { signal: controller.signal }).then(response => {
       if (!response.ok) throw Error()
       return response.json()
@@ -64,19 +65,37 @@ function StoryList({ items }: { items: Headline[] }) {
   </a>)}</>
 }
 
+function DailyNews({ stories }: { stories: Bulletin[] }) {
+  return <section className="daily" aria-labelledby="daily-heading">
+    <h2 id="daily-heading">महाराष्ट्र की सुर्खियाँ</h2>
+    <p>शिक्षा, कानून और राजनीति · पूरी खबर स्रोत पर पढ़ें</p>
+    {stories.map(story => <a key={story.url} href={story.url} target="_blank" rel="noopener noreferrer">
+      <small>{story.area}　/　{story.topic === 'कानून' ? 'कानून और नीति' : story.topic}</small>
+      <h3 lang={story.language}>{story.title} ↗</h3>
+      <span>{story.source} · {story.language === 'hi' ? 'हिंदी' : 'मराठी'} · <time dateTime={story.publishedAt}>
+        {date.format(new Date(story.publishedAt))} · {time.format(new Date(story.publishedAt))}
+      </time></span>
+    </a>)}
+  </section>
+}
+
 export function Home({ issue, issueFailed }: { issue?: Issue; issueFailed: boolean }) {
   const params = new URLSearchParams(location.search)
   const category = params.get('category') || ''
   const offset = Math.max(0, Number(params.get('offset')) || 0)
   const { data, failed } = useNews<Feed>('/api/articles?' + new URLSearchParams({ category, offset: String(offset) }))
   const [lead, ...rest] = data?.articles ?? []
+  const showDaily = !category && !offset
+  const { data: daily } = useNews<Bulletin[]>(showDaily ? '/api/daily-news' : '')
+  const digest = daily?.length ? <DailyNews stories={daily} /> : null
   const link = (start: number) => '/?' + new URLSearchParams({ category, offset: String(start) })
   return <div className="news" lang="hi">
     {(data?.categories.length || category) ? <Topics topics={data?.categories ?? []} selected={category} /> : null}
     {category && <h2>{category}</h2>}
     {issueFailed && <p role="alert">ई-पेपर लोड नहीं हो सका। <a href="/archive">पुराने अंक देखें</a></p>}
-    <div className={'columns front' + (!lead || !issue ? ' single' : '')}>
+    <div className={'columns front' + ((!lead && !digest) || !issue ? ' single' : '')}>
       {issue && <Edition issue={issue} />}
+      {!lead && digest}
       {lead && <a className="lead" href={articlePath(lead.slug)}>
         <Photo item={lead} />
         <small>{lead.category}　 /　 {date.format(new Date(lead.publishedAt))} · {time.format(new Date(lead.publishedAt))}</small>
@@ -85,7 +104,8 @@ export function Home({ issue, issueFailed }: { issue?: Issue; issueFailed: boole
       </a>}
     </div>
     {failed && <p role="alert">खबरें लोड नहीं हो सकीं। <a href="/">फिर प्रयास करें</a></p>}
-    {data && !lead && (!issue || category || offset > 0) && <p>अभी कोई खबर उपलब्ध नहीं है।</p>}
+    {lead && digest}
+    {data && !lead && !digest && (!issue || category || offset > 0) && <p>अभी कोई खबर उपलब्ध नहीं है।</p>}
     {rest.length > 0 && <section className="more-news"><h2>ताज़ा खबरें</h2><StoryList items={rest} /></section>}
     <div className="news-paging">
       {offset > 0 && <a href={link(Math.max(0, offset - 15))}>← नई खबरें</a>}

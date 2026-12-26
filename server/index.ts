@@ -1,6 +1,7 @@
 import express from 'express'
 import { existsSync, readFileSync } from 'node:fs'
 import { articles } from './articles.ts'
+import { currentNews, startDailyNews } from './daily.ts'
 import { articlePath } from '../shared/article.ts'
 import { join, resolve } from 'node:path'
 import { openDatabase } from './database.ts'
@@ -19,6 +20,9 @@ const publisher = publishing(db, storage, join(directory, 'uploads'))
 const news = articles(db, storage, join(directory, 'photos'))
 app.use('/api/admin', adminAuth(db, production), publisher.admin, news.admin)
 app.use(news.publicRoutes)
+app.get('/api/daily-news', (_, res) => {
+  res.set('Cache-Control', 'public, max-age=120').json(currentNews(db, Date.now()))
+})
 app.use(publisher.publicMedia)
 app.use('/media', (_, res) => res.sendStatus(404))
 const samplePages = Array.from({ length: 6 }, (_, i) => '/sample/page-' + (i + 1) + '.jpg')
@@ -98,4 +102,5 @@ app.listen(port, host, error => {
     process.exit(1)
   }
   console.log(`Gatidhara running at http://${host}:${port}`)
+  if (process.env.DAILY_NEWS !== 'off') startDailyNews(db)
 })
