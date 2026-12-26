@@ -1,6 +1,6 @@
 # Gatidhara
 
-Single-newspaper React reader and Express API. Use Node.js 24.12+ with npm. Run commands from the repository root.
+Hindi news site and e-paper reader with an Express API. Use Node.js 24.12+ with npm. Run commands from the repository root.
 
 1. Run `npm ci` on a fresh checkout.
 2. Optionally run `node scripts/sample.ts` with Poppler's pdftoppm on PATH and the original six-page December 13 PDF named `New  Gatidhara 1-2.pdf` in this folder. This local fixture uses a fixed date and page count.
@@ -11,9 +11,18 @@ Single-newspaper React reader and Express API. Use Node.js 24.12+ with npm. Run 
 
 - `client/src` contains the reader, archive, and publishing desk.
 - `server` serves the frontend, /api/health and /api/issues. Only published issue rows are returned.
-- `shared` contains the TypeScript issue contract.
+- `shared` contains the article and issue types and the list of categories.
 - `scripts` contains local preview tooling.
 - `data` stores the local SQLite database and preview images outside version control.
+
+## Publish an article
+
+1. Sign in at `/admin`, choose **Manage articles**, then **नया लेख**. Enter the headline and review the generated Hindi or Latin slug. The first save fixes the URL.
+2. Choose a category and author, add the text, and optionally upload a JPEG, PNG or WebP photo with alternative text. The publication time is in IST. The homepage leads with the most recent publication time.
+3. For print stories, choose a published issue and check the page thumbnail. After replacing a PDF, review the page assignments for that date. The reader and article use the issue date and page number.
+4. **सहेजें** saves privately, **पूर्वावलोकन** previews the draft and **प्रकाशित करें** publishes it. Saving edits keeps the previous public version until **अपडेट करें**. **अप्रकाशित करें** withdraws an article and keeps the draft.
+
+Startup adds article tables and indexes to SQLite. Before the first deployment, take a consistent SQLite backup and retain the previous image. The existing media provider stores 480 and 1440 pixel WebP variants under `articles/`. Include this prefix in media backups. To roll back the UI, run the previous image against the same volume. Restore a database backup only if necessary, keeping a copy of newer writes.
 
 ## Publish an issue
 

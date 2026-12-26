@@ -1,25 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Articles } from './Articles'
+import { AdminError, request, post } from './adminRequest'
 import { MAX_PDF_BYTES, type Revision } from '../../shared/admin'
 
 type Session = { configured: boolean; signedIn: boolean }
-
-class AdminError extends Error {
-  status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch('/api/admin' + path, options)
-  const data = await response.json()
-  if (!response.ok) throw new AdminError(response.status, data.error || 'Request failed.')
-  return data
-}
-
-const post = { method: 'POST', headers: { 'X-Gatidhara-Admin': '1' } }
 
 function upload(date: string, file: File, progress: (percent: number) => void) {
   return new Promise<void>((resolve, reject) => {
@@ -77,6 +61,7 @@ function IssuePreview({ revision, close }: { revision: Revision; close: () => vo
 }
 
 export function Admin() {
+  const [editing, setEditing] = useState(false)
   const [session, setSession] = useState<Session>()
   const [revisions, setRevisions] = useState<Revision[]>()
   const [preview, setPreview] = useState<string>()
@@ -96,7 +81,7 @@ export function Admin() {
   }, [])
 
   useEffect(() => {
-    if (!signedIn) return
+    if (!signedIn || editing) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function load() {
@@ -122,7 +107,7 @@ export function Admin() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [signedIn, refresh])
+  }, [signedIn, refresh, editing])
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
@@ -183,6 +168,11 @@ export function Admin() {
   }
 
   const selected = revisions?.find(item => item.id === preview && item.status === 'ready')
+  if (signedIn && editing) return <Articles close={() => {
+    setEditing(false)
+    setNotice('')
+    setError('')
+  }} />
   return <div className="desk">
     <div className="desk-row">
       <h1>Publishing desk</h1>
@@ -201,6 +191,10 @@ export function Admin() {
       <button className="primary" disabled={busy}>Sign in</button>
     </form>}
     {signedIn && <>
+      <div className="desk-card desk-row">
+        <h2>Articles · लेख</h2>
+        <button className="primary" disabled={busy} onClick={() => setEditing(true)}>Manage articles</button>
+      </div>
       <form className="desk-card desk-form" onSubmit={submit}>
         <h2>Upload an issue</h2>
         <label>Publication date <input name="date" type="date" required /></label>

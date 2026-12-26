@@ -1,0 +1,86 @@
+body:has(.news) { background:white }
+.news, .editor, .page-stories, .topics {
+  font-family:'Nirmala UI','Kohinoor Devanagari','Noto Sans Devanagari',Mangal,system-ui,sans-serif;
+  color:#172536;
+  overflow-wrap:anywhere;
+  line-height:1.6;
+  --navy:#173759;
+}
+.topics { display:flex; background:#173759; gap:clamp(20px,3vw,44px); padding:0 18px; overflow:auto; margin-bottom:24px }
+.topics a { padding:13px 0; white-space:nowrap; color:white; font-weight:bold }
+.topics a[aria-current], .topics a:hover { color:#ffdfaa }
+.news h1,.news h2,.news h3 { margin:.35em 0; line-height:1.43 }
+.news h1 { font-size:clamp(29px,3.65vw,48px); color:#161e29 }
+.news h2 { font-size:clamp(21px,2vw,28px) }
+.news h3 { font-size:clamp(19px,2vw,26px) }
+.news small { display:block; color:var(--red); font-size:14px; font-weight:700; margin:.8em 0 .4em }
+.news a:hover,.page-stories a { color:var(--red) }
+.columns { display:grid; align-items:start; grid-template-columns:minmax(0,2.15fr) minmax(0,1fr); gap:clamp(20px,3vw,38px) }
+.front .edition-box { grid-area:1/2 }
+.front .lead { grid-area:1/1 }
+.front.single { display:block; margin-top:24px }
+.single .edition-box { display:flex; justify-content:center; gap:5%; align-items:center; text-align:left }
+.single .edition-box > a { width:min(40%,320px) }
+.single .edition-box img { width:100% }
+.edition-box { text-align:center; background:#fbf5e9; border-top:4px solid var(--red); padding:20px; color:var(--navy) }
+.edition-box b,.older { color:var(--red) }
+.edition-box img { width:74%; margin:0 auto 18px; aspect-ratio: .59; object-fit:contain; box-shadow:0 4px 12px #10253530 }
+.edition-box .open-issue { display:inline-block; background:var(--navy); color:white; padding:.6em 1em; border-radius:4px; margin-top:.6em; font-weight:bold }
+.older { display:block; margin-top:.7em; font-weight:600 }
+.lead p, .standfirst { font-size:20px; line-height:1.75; color:#475363; margin:0 }
+.lead img, .story-row img { aspect-ratio:1.85; object-fit:cover }
+.more-news { border-top:3px solid var(--navy); padding-top:10px; margin-top:28px }
+.story-row { display:flex; justify-content:space-between; gap:18px; padding:18px 0; border-bottom:1px solid #d5dbe1; align-items:center }
+.story-row small { margin:0 }
+.story-row img { width:21%; flex:none; aspect-ratio:1.6 }
+.columns .story-row h3 { font-size:19px }
+.columns .story-row img { width:28%; aspect-ratio:1.15 }
+.news-paging, .byline { display:flex; align-items:center; justify-content:space-between; padding:12px 0; gap:8px }
+.byline { border-block:1px solid #cbd2dd; margin:16px 0 22px }
+.byline button { background:#edf2f7; color:var(--navy); border:none; border-radius:3px; min-width:42px; min-height:42px; margin-left:5px; font-size:17px }
+.byline button:disabled { opacity:.5 }
+.print-link { display:block; color:var(--navy); font-weight:bold; background:#fff5e5; border-left:4px solid var(--red); padding:10px 14px; margin-bottom:18px }
+.news figure { margin:0 }
+.news figcaption { margin-top:.6em; color:#526376; font-size:14px }
+.article-copy { margin:1em 0; line-height:1.92; white-space:pre-line }
+.page-stories { padding-top:16px }
+.page-stories a { display:inline-block; margin-right:15px; font-weight:bold }
+.desk { overflow-wrap:anywhere }
+.desk.editor { max-width:1120px }
+.edit-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(280px,1fr); gap:18px; border:0; min-width:0; padding:0; margin:0 }
+.editor label { display:grid; gap:6px; margin:14px 0; font-weight:bold; color:#153459; min-width:0 }
+.editor input,.editor textarea,.editor select { min-width:0; width:100%; font-family:inherit; font-size:16px; line-height:1.65; font-weight:400; color:#182536; background:white; border:1px solid #bac6d4; padding:9px; border-radius:4px; resize:vertical }
+.editor .headline { font-size:23px; font-weight:bold }
+.editor img:not(.news img) { max-height:300px; object-fit:contain; margin:10px auto }
+.editor-bar { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; position:sticky; bottom:0; padding:12px 0; background:white; box-shadow:0 -3px 12px #192c4414; border-top:1px solid #ccd6de; gap:6px; z-index:2 }
+.editor-bar p { flex-basis:100%; margin:0 }
+.editor-bar a { color:var(--red) }
+.editor-bar .desk-actions { margin-left:auto }
+.editor .news { background:white; padding:16px }
+@media(max-width:760px) {
+  .columns,.edit-fields { display:block }
+  .topics { margin:0 -14px 16px; font-size:15px; gap:22px }
+  .edition-box,.single .edition-box { display:flex; align-items:center; gap:16px; text-align:left; padding:12px; margin-bottom:20px; font-size:14px }
+  .edition-box > a,.single .edition-box > a { width:26%; flex:none }
+  .edition-box img { width:100%; margin:0 }
+  .edition-box h2 { font-size:19px; margin:0 }
+  .edition-box .open-issue { padding:.45em .65em }
+  .older { display:inline-block; margin-left:10px }
+  .story-row { gap:12px }
+  .story-row img { width:28%; aspect-ratio:1.1 }
+  .news small { font-size:13px }
+  .lead p, .standfirst { font-size:17px }
+  .byline { font-size:14px; display:grid; grid-template-columns:1fr auto }
+  .columns > div > .edition-box { margin-top:24px }
+  .editor .desk-card { padding:12px }
+  .editor-bar .desk-actions { gap:5px; justify-content:space-between; width:100% }
+  .editor-bar button { padding:7px; font-size:13px }
+  .editor .news { padding:4px }
+  .masthead .brand-edition { display:none }
+  .masthead nav { gap:12px; font-size:13px }
+}
+@media(max-width:370px) {
+  .masthead .brand-name { font-size:23px }
+  .masthead nav { font-size:12px; gap:9px }
+  .edition-box .older { margin-left:6px }
+}

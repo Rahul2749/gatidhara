@@ -36,6 +36,25 @@ export function openDatabase(directory: string) {
       id TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS article_images (
+      id TEXT PRIMARY KEY
+    );
+    CREATE TABLE IF NOT EXISTS articles (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      draft TEXT NOT NULL CHECK(json_valid(draft)),
+      live TEXT CHECK(json_valid(live)),
+      version INTEGER NOT NULL DEFAULT 1,
+      category TEXT GENERATED ALWAYS AS (json_extract(live, '$.category')),
+      publication TEXT GENERATED ALWAYS AS (json_extract(live, '$.publishedAt')),
+      image TEXT GENERATED ALWAYS AS (json_extract(live, '$.image')),
+      edition TEXT GENERATED ALWAYS AS (json_extract(live, '$.issue')),
+      page INTEGER GENERATED ALWAYS AS (json_extract(live, '$.page'))
+    );
+    CREATE INDEX IF NOT EXISTS articles_by_time ON articles(publication DESC);
+    CREATE INDEX IF NOT EXISTS articles_by_category ON articles(category, publication DESC);
+    CREATE INDEX IF NOT EXISTS articles_by_page ON articles(edition, page);
+    CREATE INDEX IF NOT EXISTS articles_by_image ON articles(image);
   `)
   return db
 }

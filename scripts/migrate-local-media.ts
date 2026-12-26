@@ -51,6 +51,7 @@ async function digest(body: Readable) {
 
 for (const [key, path] of files) {
   const contentType = key.endsWith('.pdf') ? 'application/pdf'
+    : key.endsWith('.webp') ? 'image/webp'
     : key.endsWith('.jpg') ? 'image/jpeg' : 'application/octet-stream'
   const expected = await digest(createReadStream(path))
   await destination.put(key, path, contentType)

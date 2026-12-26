@@ -1,5 +1,7 @@
 import express from 'express'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { articles } from './articles.ts'
+import { articlePath } from '../shared/article.ts'
 import { join, resolve } from 'node:path'
 import { openDatabase } from './database.ts'
 import { adminAuth } from './auth.ts'
@@ -12,8 +14,11 @@ const directory = resolve(process.env.DATA_DIR || 'data')
 const db = openDatabase(directory)
 const app = express()
 app.disable('x-powered-by')
-const publisher = publishing(db, openStorage(join(directory, 'media')), join(directory, 'uploads'))
-app.use('/api/admin', adminAuth(db, production), publisher.admin)
+const storage = openStorage(join(directory, 'media'))
+const publisher = publishing(db, storage, join(directory, 'uploads'))
+const news = articles(db, storage, join(directory, 'photos'))
+app.use('/api/admin', adminAuth(db, production), publisher.admin, news.admin)
+app.use(news.publicRoutes)
 app.use(publisher.publicMedia)
 app.use('/media', (_, res) => res.sendStatus(404))
 const samplePages = Array.from({ length: 6 }, (_, i) => '/sample/page-' + (i + 1) + '.jpg')
@@ -52,10 +57,31 @@ app.use('/api', ((error, _req, res, next) => {
   if (res.headersSent || res.destroyed) return next(error)
   const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500
   if (status === 500) console.error('API error', error)
-  res.status(status).json({ error: status === 500 ? 'Something went wrong. Try again.' : 'The request could not be read.' })
+  res.status(status).json({ error: status === 500 ? 'Something went wrong. Try again.'
+    : status === 413 ? 'Upload exceeds the size limit.' : 'The request could not be read.' })
 }) satisfies express.ErrorRequestHandler)
 if (production) {
   app.use(express.static('dist'))
+  const shell = readFileSync('dist/index.html', 'utf8')
+  app.get('/news/:slug', (req, res) => {
+    const article = news.find(req.params.slug)
+    res.set('Cache-Control', 'no-store')
+    if (!article) return res.status(404).send('लेख उपलब्ध नहीं है। <a href="/">मुख्य पृष्ठ</a>')
+    const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+    const title = escape(article.title)
+    const meta = `<title>${title} | गतिधारा</title>
+      <link rel="canonical" href="${articlePath(article.slug)}">
+      <meta name="description" content="${escape((article.summary || article.body).slice(0, 160))}">
+      <meta property="og:title" content="${title}">
+      <meta property="og:type" content="article">
+      <meta property="article:published_time" content="${article.publishedAt}">
+      ${article.image ? '<meta property="og:image" content="/photos/' + article.image + '/1440">' : ''}`
+    const content = `<article lang="hi"><h1>${title}</h1>${escape(article.author)}
+      <p style="white-space:pre-line">${escape(article.body)}</p></article>`
+    res.send(shell.replace(/<title>.*?<\/title>/, () => meta)
+      .replace('<div id="root"></div>', () => '<div id="root">' + content + '</div>'))
+  })
   app.get(['/', '/archive', '/admin', '/read/:date/:page'], (_, res) => {
     res.sendFile(resolve('dist/index.html'))
   })
