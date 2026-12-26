@@ -65,17 +65,21 @@ function StoryList({ items }: { items: Headline[] }) {
   </a>)}</>
 }
 
-function DailyNews({ stories }: { stories: Bulletin[] }) {
+type DailyStory = Omit<Bulletin, 'source'>
+
+function DailyNews({ stories }: { stories: DailyStory[] }) {
   return <section className="daily" aria-labelledby="daily-heading">
-    <h2 id="daily-heading">महाराष्ट्र की सुर्खियाँ</h2>
-    <p>शिक्षा, कानून और राजनीति · पूरी खबर स्रोत पर पढ़ें</p>
-    {stories.map(story => <a key={story.url} href={story.url} target="_blank" rel="noopener noreferrer">
+    <h2 id="daily-heading">महाराष्ट्र की खबरें संक्षेप में</h2>
+    {stories.map(story => <article key={story.url}>
       <small>{story.area}　/　{story.topic === 'कानून' ? 'कानून और नीति' : story.topic}</small>
-      <h3 lang={story.language}>{story.title} ↗</h3>
-      <span>{story.source} · {story.language === 'hi' ? 'हिंदी' : 'मराठी'} · <time dateTime={story.publishedAt}>
+      <h3 lang={story.language}>{story.title}</h3>
+      {story.summary && <p lang="hi">{story.summary}</p>}
+      <div><time dateTime={story.publishedAt}>
         {date.format(new Date(story.publishedAt))} · {time.format(new Date(story.publishedAt))}
-      </time></span>
-    </a>)}
+      </time>
+        <a href={story.url} target="_blank" rel="noopener noreferrer">मूल खबर पढ़ें ↗</a>
+      </div>
+    </article>)}
   </section>
 }
 
@@ -86,7 +90,7 @@ export function Home({ issue, issueFailed }: { issue?: Issue; issueFailed: boole
   const { data, failed } = useNews<Feed>('/api/articles?' + new URLSearchParams({ category, offset: String(offset) }))
   const [lead, ...rest] = data?.articles ?? []
   const showDaily = !category && !offset
-  const { data: daily } = useNews<Bulletin[]>(showDaily ? '/api/daily-news' : '')
+  const { data: daily } = useNews<DailyStory[]>(showDaily ? '/api/daily-news' : '')
   const digest = daily?.length ? <DailyNews stories={daily} /> : null
   const link = (start: number) => '/?' + new URLSearchParams({ category, offset: String(start) })
   return <div className="news" lang="hi">

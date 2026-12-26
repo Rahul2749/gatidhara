@@ -1,6 +1,7 @@
 import { XMLParser } from 'fast-xml-parser'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Bulletin } from '../shared/article.ts'
+import { hindiBrief, translateMarathi } from './brief.ts'
 
 const hour = 3600000
 const ist = (now: number) => new Date(now + 5.5 * hour).toISOString()
@@ -29,14 +30,16 @@ export const sources: Source[] = [
   { name: 'लोकमत', language: 'mr', area: state, url: lokmat + 'education/', format: 'jsonld' }
 ]
 
-// Only read dated headline metadata. Never render feed HTML, descriptions or embedded media.
+// Keep feed markup out of the presentation layer.
 const parser = new XMLParser({ parseTagValue: false, processEntities: false })
 function metadata(source: Source, text: string) {
   if (source.format === 'rss') {
     if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw Error('Unexpected XML declarations')
     const items = parser.parse(text).rss?.channel?.item
     if (!items) throw Error('Missing RSS items')
-    return [items].flat().map(item => ({ title: item.title, url: item.link, date: item.pubDate }))
+    return [items].flat().map(item => ({
+      title: item.title, url: item.link, date: item.pubDate, body: item['content:encoded'] || item.description
+    }))
   }
   const items = []
   for (const match of text.matchAll(/<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
@@ -44,7 +47,7 @@ function metadata(source: Source, text: string) {
     try {
       for (const row of [JSON.parse(match[1])].flat()) {
         if (row?.['@type'] === 'NewsArticle') {
-          items.push({ title: row.headline, url: row.url, date: row.datePublished })
+          items.push({ title: row.headline, url: row.url, date: row.datePublished, body: row.articleBody || row.description })
         }
       }
     } catch { /* Another metadata block may still be usable. */ }
@@ -59,7 +62,7 @@ function topicOf(title: string): Bulletin['topic'] | undefined {
   if (/राजकारण|राजनीति|राजकीय|चुनाव|निवडण|मतदान|मतदार|विधानसभा|विधान परिषद|लोकसभा|राज्यसभा|विधायक|आमदार|सांसद|खासदार|मुख्यमंत्री|मंत्रिमंडल|मंत्रिमंडळ|मंत्रीमंडळ|विपक्ष|विरोधी पक्ष|ग्रामपंचायत|नगरपरिषद|नगर परिषद|महापालिका|भाजप|कांग्रेस|काँग्रेस|राकांपा|राष्ट्रवादी|शिवसेना|मनसे|पक्षाध्यक्ष|महायुती|महाविकास आघाडी|राज ठाकरे|उद्धव ठाकरे/.test(title)) return 'राजनीति'
 }
 
-export function extract(source: Source, text: string, now: number): Bulletin[] {
+export function extract(source: Source, text: string, now: number, bodies?: Map<string, string>): Bulletin[] {
   const stories: Bulletin[] = []
   for (const row of metadata(source, text)) {
     if (typeof row.title !== 'string' || typeof row.url !== 'string' || typeof row.date !== 'string') continue
@@ -83,6 +86,7 @@ export function extract(source: Source, text: string, now: number): Bulletin[] {
     }
     const topic = topicOf(title)
     if (!topic) continue
+    if (typeof row.body === 'string' && row.body.trim()) bodies?.set(url.href, row.body)
     stories.push({ title, url: url.href, publishedAt: new Date(published).toISOString(),
       source: source.name, language: source.language, area: tumsar ? 'तुमसर' : local ? district : source.area, topic })
   }
@@ -145,20 +149,23 @@ export function currentNews(db: DatabaseSync, now: number) {
     .sort((a, b) => priority(b) - priority(a) || b.publishedAt.localeCompare(a.publishedAt))
 }
 
-export async function refreshNews(db: DatabaseSync, now = Date.now(), load = download) {
+export async function refreshNews(db: DatabaseSync, now = Date.now(), load = download, translate = translateMarathi) {
   const day = ist(now).slice(0, 10)
   const published = db.prepare('SELECT headline FROM daily_news WHERE day = ?').all(day)
     .map(row => JSON.parse(String(row.headline)) as Bulletin)
-  if (published.length >= 5) return
-  const localOnly = published.length === 4 && published.every(item => item.area === state)
+  // Editions saved before summaries were introduced also need their original feed text.
+  const pending = currentNews(db, now).filter(item => !item.summary)
+  if (published.length >= 5 && !pending.length) return
+  const localOnly = published.length === 4 && published.every(item => item.area === state) && !pending.length
   const cutoff = ist(now - 7 * 24 * hour).slice(0, 10)
   const previous = db.prepare('SELECT headline FROM daily_news WHERE day < ? AND day >= ?').all(day, cutoff)
     .map(row => JSON.parse(String(row.headline)) as Bulletin)
   const candidates: Bulletin[] = []
+  const bodies = new Map<string, string>()
   for (const source of sources) {
     if (localOnly && source.area === state) continue
     try {
-      candidates.push(...extract(source, await load(source), now))
+      candidates.push(...extract(source, await load(source), now, bodies))
     } catch (error) {
       console.warn('Daily news:', source.url, error instanceof Error ? error.message : 'Source unavailable')
     }
@@ -182,6 +189,20 @@ export async function refreshNews(db: DatabaseSync, now = Date.now(), load = dow
   } catch (error) {
     db.exec('ROLLBACK')
     throw error
+  }
+
+  // Never hold a write lock during a translation request. A failed story can retry next hour.
+  const update = db.prepare(`UPDATE daily_news SET headline = json_set(headline, '$.summary', ?)
+    WHERE url = ? AND json_extract(headline, '$.summary') IS NULL`)
+  for (const story of currentNews(db, now)) {
+    const body = bodies.get(story.url)
+    if (story.summary || !body) continue
+    try {
+      const summary = await hindiBrief(story.title, body, story.language, translate)
+      if (summary) update.run(summary, story.url)
+    } catch (error) {
+      console.warn('Hindi brief:', error instanceof Error ? error.message : 'Translation unavailable')
+    }
   }
 }
 

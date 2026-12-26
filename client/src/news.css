@@ -20,12 +20,14 @@ body:has(.news) { background:white }
 .front .lead { grid-area:1/1 }
 .daily { margin-top:24px; border-top:4px solid var(--navy); padding-top:10px }
 .front .daily { grid-area:1/1; margin:0 }
-.daily p { color:#526278; margin:0 0 12px }
-.daily a { display:block; border-top:1px solid #d9dfe6; padding:14px 0 }
-.daily a small { margin:0; font-size:14px }
-.daily a h3 { font-size:clamp(18px,1.7vw,23px); margin:5px 0; line-height:1.55 }
-.daily span { color:#526278; font-size:14px }
-.daily a:hover h3 { text-decoration:underline; text-underline-offset:5px }
+.daily article { border-top:1px solid #d9dfe6; padding:18px 0 12px }
+.daily article small { margin:0; font-size:14px }
+.daily article h3 { font-size:clamp(18px,1.7vw,23px); margin:5px 0; line-height:1.55 }
+.daily p { color:#34465a; line-height:1.8; margin:8px 0; font-size:clamp(17px,1.35vw,19px); max-width:76ch }
+.daily article div { display:flex; align-items:center; gap:4px 16px; justify-content:space-between; flex-wrap:wrap }
+.daily time { color:#526278; font-size:14px }
+.daily a { font-weight:bold; color:var(--navy); padding:9px 0 }
+.daily a:hover { text-decoration:underline; text-underline-offset:5px }
 .front.single { display:block; margin-top:24px }
 .single .edition-box { display:flex; justify-content:center; gap:5%; align-items:center; text-align:left }
 .single .edition-box > a { width:min(40%,320px) }

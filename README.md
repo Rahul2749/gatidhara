@@ -19,7 +19,9 @@ Hindi news site and e-paper reader with an Express API. Use Node.js 24.12+ with 
 
 The web process checks Bhaskar Hindi, Lokmat and Mahasamvad on startup and once an hour. No extra service or credentials are needed. It automatically displays up to five source links per Indian calendar day on the homepage. It reserves the fifth slot for Tumsar or Bhandara when all four other headlines are statewide. Hindi and Marathi headline keywords select education, law and politics. Only recent items with a matching publisher host and publication date qualify. Each link opens the publisher's story.
 
-The daily list is separate from the publishing desk. If sources fail, readers can still see the last edition until its headlines reach 48 hours old. Set `DAILY_NEWS=off` and restart to stop collecting. Run `node --test scripts/daily.test.ts` to check the selection and rollover logic offline.
+Each headline has an original link. The collector extracts one or two relevant sentences from public RSS or JSON-LD text. For Marathi stories it sends those excerpts to MyMemory for automatic Hindi translation. Completed briefs are cached in SQLite. A missing feed body or unsuccessful translation leaves the headline and link available. Missing summaries are retried on hourly checks while the feed still contains the story.
+
+The daily list is separate from the publishing desk. If sources fail, readers can still see the last edition until its headlines reach 48 hours old. Set `DAILY_NEWS=off` and restart to stop collecting. Run `node --test scripts/daily.test.ts` to check the selection, translation and rollover logic offline.
 
 ## Publish an article
 

@@ -1,3 +1,4 @@
+import { hindiBrief } from '../server/brief.ts'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -66,5 +67,51 @@ test('automatic publishing caps the IST day, reserves a local slot and survives 
   } finally {
     db.close()
     rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('Hindi briefs keep sentence boundaries, suppress markup and reject changed figures or parties', async () => {
+  const title = 'शिक्षा विभाग की बैठक'
+  const hi = 'भंडारा में शिक्षा विभाग ने ग्रामीण स्कूलों के लिए पुस्तकालय खोलने का प्रस्ताव रखा।'
+  assert.equal(await hindiBrief(title, '<script>असुरक्षित सामग्री</script><p>' + hi + '</p>', 'hi'), hi)
+  assert.equal(await hindiBrief(title, '<figure><img src="x"></figure>', 'hi'), undefined)
+  const mr = 'जिल्ह्यातील २० शाळांना पुढील महिन्यापासून अनुदान मिळणार आहे.'
+  const good = 'जिले के 20 स्कूलों को अगले महीने से अनुदान मिलेगा।'
+  assert.equal(await hindiBrief(title, mr, 'mr', async () => good), good)
+  assert.equal(await hindiBrief(title, mr, 'mr', async () => good.replace('20', '50')), undefined)
+  assert.equal(await hindiBrief(title, 'मनसे नेत्यांनी या मुद्द्यावर जाहीर सभा घेतली आहे.', 'mr',
+    async () => 'कांग्रेस नेताओं ने इस मुद्दे पर सार्वजनिक बैठक की।'), undefined)
+})
+
+test('backfill Marathi stories and reuse cached Hindi briefs without retaining the whole article', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brief-test-'))
+  const db = openDatabase(dir)
+  try {
+    const story = {
+      '@type': 'NewsArticle', headline: 'तुमसरमध्ये शाळा सुरू होणार', datePublished: new Date(now),
+      url: 'https://www.lokmat.com/bhandara/schools/'
+    }
+    let body = ''
+    const read = async (source: typeof sources[number]) => {
+      if (source.format === 'rss') return rss('अन्य विषयांवरील वार्ता')
+      return '<script type="application/ld+json">' + JSON.stringify({ ...story, articleBody: body }) + '</script>'
+    }
+    let calls = 0
+    const translation = 'तुमसर में नए स्कूल की कक्षाएँ सोमवार से शुरू होंगी।'
+    const translate = async () => { calls++; return translation }
+    await refreshNews(db, now, read, translate)
+    assert.equal(currentNews(db, now)[0].summary, undefined)
+    body = 'तुमसरमध्ये नवीन शाळेतील वर्ग सोमवारपासून सुरू होणार आहेत.'
+    await refreshNews(db, now, read, translate)
+    await refreshNews(db, now, read, translate)
+    assert.equal(calls, 1)
+    const stories = currentNews(db, now)
+    assert.equal(stories.length, 1)
+    assert.equal(stories[0].summary, translation)
+    assert.equal(stories[0].url, story.url)
+    assert(!JSON.stringify(stories).includes(body))
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 })

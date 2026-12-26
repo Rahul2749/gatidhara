@@ -22,6 +22,7 @@ export type Draft = {
 export type Headline = Omit<Article, 'body'>
 export type Bulletin = {
   title: string
+  summary?: string
   url: string
   source: string
   language: 'hi' | 'mr'
