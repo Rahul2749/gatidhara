@@ -29,6 +29,18 @@ In the article editor, choose **दैनिक खबर से जोड़े
 
 For automatic republication, configure `DAILY_FULL_TEXT_FEEDS` in the server environment only for specific feeds licensed to supply complete articles with the required credits. Use comma-separated exact feed URLs from `server/daily.ts`. The default list is empty. The next collection checks existing headlines as well. Only RSS `content:encoded` or JSON-LD `articleBody` can populate the reader. It imports plain text in its original language, skips short or visibly truncated entries, and leaves a Hindi brief above the story when available. Descriptions remain summary-only. Imported articles are managed in the publishing desk and stay available after the daily headlines rotate. To stop an import, remove its feed setting, restart the service and unpublish any previously published copies as needed.
 
+### Automatic original Hindi reporting
+
+The hourly collector can write and publish original Hindi reports from selected daily items. This is independent of the full-text import list. It needs no per-story approval.
+
+1. In the VPS application's private `.env`, set `OPENAI_API_KEY` to a funded server-side project key. Never add the key to the frontend or the repository.
+2. Set `DAILY_REPORT_FEEDS` to the comma-separated, exact URLs from `sources` in `server/daily.ts` that you can use for automated processing and publication of derived reporting. The list defaults to empty. This sends the headline, publication time and up to 7,000 characters of feed text to the OpenAI Responses API. Generation uses GPT-4.1 mini with storage disabled. Set an API usage alert and check your feed terms before enabling. Keep `DAILY_FULL_TEXT_FEEDS` empty for original reporting only.
+3. Recreate the app with `docker compose up -d --build app`. Check `docker compose logs --tail=60 app` for `Hindi report:` entries. Clear `DAILY_REPORT_FEEDS` and recreate the container to stop new reports while keeping the headline service.
+
+The job uses the same daily selection and local priority as the briefs. For each eligible item it extracts facts with matching evidence, sends only the fact list to the writer, then checks the proposed Hindi story against the input in a separate model request. The checks compare figures, wording and supporting passages. This checks a single publisher's record, not independent corroboration. Sparse or rejected stories keep their brief. Each attempt can use up to three paid requests. Operational failures can retry once after an hour. No model calls are made by page views.
+
+Accepted stories are automatically visible at `/news/` with the byline **एआई से तैयार रिपोर्ट**. The original URL appears at the end. The desk can edit or withdraw them. Existing drafts, published links and withdrawn articles prevent automatic replacements. Run `node --test scripts/daily.test.ts scripts/reports.test.ts` for offline tests with simulated model responses.
+
 ## Publish an article
 
 1. Sign in at `/admin`, choose **Manage articles**, then **नया लेख**. Enter the headline and review the generated Hindi or Latin slug. The first save fixes the URL.

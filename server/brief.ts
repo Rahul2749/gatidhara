@@ -42,9 +42,13 @@ function numbers(s: string) {
   return s.replace(/[०-९]/g, n => String(n.charCodeAt(0) - 0x0966)).match(/\d+/g)?.join(',') ?? ''
 }
 
-function parties(text: string) {
+export function partyNames(text: string) {
   return [...text.matchAll(/काँग्रेस|कांग्रेस|मनसे|भाजपा?|शिवसेना|राष्ट्रवादी|राकांपा|महायुती|महाविकास आघाडी/g)]
-    .map(match => match[0].replace('काँग्रेस', 'कांग्रेस').replace('भाजपा', 'भाजप')).sort().join(',')
+    .map(match => match[0].replace('काँग्रेस', 'कांग्रेस').replace('भाजपा', 'भाजप'))
+}
+
+function parties(text: string) {
+  return partyNames(text).sort().join(',')
 }
 
 function chunks(sentence: string) {

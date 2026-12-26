@@ -94,7 +94,9 @@ export function Home({ issue, issueFailed }: { issue?: Issue; issueFailed: boole
   const [lead, ...rest] = data?.articles ?? []
   const showDaily = !category && !offset
   const { data: daily } = useNews<DailyStory[]>(showDaily ? '/api/daily-news' : '')
-  const digest = daily?.length ? <DailyNews stories={daily} /> : null
+  const digestItems = daily?.filter(story => !lead || story.articleSlug !== lead.slug)
+  const digest = digestItems?.length ? <DailyNews stories={digestItems} /> : null
+  const latest = rest.filter(item => !daily?.some(story => story.articleSlug === item.slug))
   const link = (start: number) => '/?' + new URLSearchParams({ category, offset: String(start) })
   return <div className="news" lang="hi">
     {(data?.categories.length || category) ? <Topics topics={data?.categories ?? []} selected={category} /> : null}
@@ -113,7 +115,7 @@ export function Home({ issue, issueFailed }: { issue?: Issue; issueFailed: boole
     {failed && <p role="alert">खबरें लोड नहीं हो सकीं। <a href="/">फिर प्रयास करें</a></p>}
     {lead && digest}
     {data && !lead && !digest && (!issue || category || offset > 0) && <p>अभी कोई खबर उपलब्ध नहीं है।</p>}
-    {rest.length > 0 && <section className="more-news"><h2>ताज़ा खबरें</h2><StoryList items={rest} /></section>}
+    {latest.length > 0 && <section className="more-news"><h2>ताज़ा खबरें</h2><StoryList items={latest} /></section>}
     <div className="news-paging">
       {offset > 0 && <a href={link(Math.max(0, offset - 15))}>← नई खबरें</a>}
       {data?.more && <a href={link(offset + 15)}>पुरानी खबरें →</a>}

@@ -4,6 +4,7 @@ import { convert } from 'html-to-text'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Article, Bulletin } from '../shared/article.ts'
 import { hindiBrief, translateMarathi } from './brief.ts'
+import { configuredReporter, type Reporter } from './reports.ts'
 
 const hour = 3600000
 const ist = (now: number) => new Date(now + 5.5 * hour).toISOString()
@@ -149,11 +150,22 @@ async function download(source: Source) {
 
 export function currentNews(db: DatabaseSync, now: number) {
   const day = ist(now).slice(0, 10)
-  const rows = db.prepare(`SELECT headline, slug FROM daily_news
+  const rows = db.prepare(`SELECT headline, slug, json_extract(live, '$.title') AS title,
+    json_extract(live, '$.author') AS byline,
+    json_extract(live, '$.summary') AS summary FROM daily_news
     LEFT JOIN articles ON json_extract(articles.live, '$.dailyUrl') = daily_news.url
     WHERE day = (SELECT MAX(day) FROM daily_news WHERE day <= ?) ORDER BY daily_news.rowid`).all(day)
   return rows
-    .map(row => ({ ...JSON.parse(String(row.headline)), articleSlug: row.slug ?? undefined }) as Bulletin)
+    .map(row => {
+      const item = JSON.parse(String(row.headline)) as Bulletin
+      if (row.slug) {
+        item.articleSlug = String(row.slug)
+        if (row.byline === 'एआई से तैयार रिपोर्ट') item.language = 'hi'
+        item.title = String(row.title)
+        item.summary = String(row.summary || item.summary || '')
+      }
+      return item
+    })
     .filter(item => now - Date.parse(item.publishedAt) <= 48 * hour)
     .sort((a, b) => priority(b) - priority(a) || b.publishedAt.localeCompare(a.publishedAt))
 }
@@ -161,41 +173,79 @@ export function currentNews(db: DatabaseSync, now: number) {
 // Only feeds explicitly licensed for full publication can supply an automatic reader.
 function publishFullStory(db: DatabaseSync, story: Bulletin, text: FeedText) {
   if (!text.fullText || typeof text.fullText !== 'string' || text.fullText.length > 100000) return
-  if (db.prepare("SELECT 1 FROM articles WHERE json_extract(draft, '$.dailyUrl') = ?").get(story.url)) return
   const body = convert(text.fullText, {
     wordwrap: false,
     selectors: ['img', 'figure', 'nav', 'aside', 'footer', 'iframe', 'script', 'style'].map(selector =>
       ({ selector, format: 'skip' })).concat([{ selector: 'a', format: 'inline' }])
   }).trim()
   if (body.length < 250 || /(?:…|\.{3}|read more|आगे पढ़ें|पुढे वाचा)\s*$/i.test(body)) return
+  publishStory(db, story, {
+    title: story.title, body, summary: story.summary || '',
+    author: typeof text.author === 'string' ? text.author.trim().slice(0, 120) : ''
+  })
+}
+
+function publishStory(db: DatabaseSync, story: Bulletin, copy: Pick<Article, 'title' | 'body' | 'summary' | 'author'>) {
+  // A draft, edit or withdrawal made during generation takes precedence.
+  if (db.prepare("SELECT 1 FROM articles WHERE json_extract(draft, '$.dailyUrl') = ?").get(story.url)) return false
   const id = randomUUID()
   const article: Article = {
-    dailyUrl: story.url, slug: 'daily-' + id, title: story.title, publishedAt: story.publishedAt,
-    author: typeof text.author === 'string' ? text.author.trim().slice(0, 120) : '',
-    category: story.topic, body, summary: story.summary || '',
+    ...copy, dailyUrl: story.url, slug: 'daily-' + id, publishedAt: story.publishedAt,
+    category: story.topic,
     image: '', alt: '', caption: '', issue: '', page: 1
   }
   const snapshot = JSON.stringify(article)
-  db.prepare('INSERT OR IGNORE INTO articles (id, slug, draft, live) VALUES (?, ?, ?, ?)')
-    .run(id, article.slug, snapshot, snapshot)
+  return db.prepare('INSERT OR IGNORE INTO articles (id, slug, draft, live) VALUES (?, ?, ?, ?)')
+    .run(id, article.slug, snapshot, snapshot).changes === 1
+}
+
+function canReport(db: DatabaseSync, url: string, now: number) {
+  const last = db.prepare('SELECT * FROM daily_reports WHERE url = ?').get(url)
+  if (last && (Number(last.attempts) >= 2 || !['retry', 'writing'].includes(String(last.status))
+    || now - Number(last.attempted_at) < hour)) return false
+  return !db.prepare("SELECT 1 FROM articles WHERE json_extract(draft, '$.dailyUrl') = ?").get(url)
+}
+
+async function reportStory(db: DatabaseSync, now: number, story: Bulletin, body: string, reporter: Reporter) {
+  if (!canReport(db, story.url, now) || Date.parse(story.publishedAt) < now - 36 * hour) return
+  db.prepare(`INSERT INTO daily_reports(url, status, attempted_at) VALUES (?, 'writing', ?)
+    ON CONFLICT(url) DO UPDATE SET status = 'writing', attempted_at = excluded.attempted_at, attempts = attempts + 1`)
+    .run(story.url, now)
+  const finish = db.prepare('UPDATE daily_reports SET status = ? WHERE url = ?')
+  try {
+    const copy = await reporter.write(story, body)
+    const published = copy && publishStory(db, story, { ...copy, author: 'एआई से तैयार रिपोर्ट' })
+    finish.run(published ? 'published' : 'skipped', story.url)
+    console.info('Hindi report:', published ? 'published' : 'skipped', story.topic)
+  } catch (error) {
+    finish.run('retry', story.url)
+    console.warn('Hindi report:', error instanceof Error ? error.message : 'Generation failed')
+  }
 }
 
 export async function refreshNews(db: DatabaseSync, now = Date.now(), load = download, translate = translateMarathi,
-  licensedFeeds = (process.env.DAILY_FULL_TEXT_FEEDS || '').split(',').map(url => url.trim()).filter(Boolean)) {
+  licensedFeeds = (process.env.DAILY_FULL_TEXT_FEEDS || '').split(',').map(url => url.trim()).filter(Boolean),
+  reporter: Reporter | undefined = configuredReporter()) {
   const day = ist(now).slice(0, 10)
   const published = db.prepare('SELECT headline FROM daily_news WHERE day = ?').all(day)
     .map(row => JSON.parse(String(row.headline)) as Bulletin)
   // Editions saved before summaries were introduced also need their original feed text.
-  const pending = currentNews(db, now).filter(item => !item.summary || (!item.articleSlug &&
-    licensedFeeds.some(feed => URL.canParse(feed) && new URL(feed).host === new URL(item.url).host)))
-  if (published.length >= 5 && !pending.length) return
-  const localOnly = published.length === 4 && published.every(item => item.area === state) && !pending.length
+  const pending = currentNews(db, now).some(item => {
+    if (!item.summary) return true
+    if (item.articleSlug || !canReport(db, item.url, now)) return false
+    const host = new URL(item.url).host
+    return sources.some(feed => (licensedFeeds.includes(feed.url) || reporter?.feeds.has(feed.url))
+      && new URL(feed.url).host === host)
+  })
+  if (published.length >= 5 && !pending) return
+  const localOnly = published.length === 4 && published.every(item => item.area === state) && !pending
   const cutoff = ist(now - 7 * 24 * hour).slice(0, 10)
   const previous = db.prepare('SELECT headline FROM daily_news WHERE day < ? AND day >= ?').all(day, cutoff)
     .map(row => JSON.parse(String(row.headline)) as Bulletin)
   const candidates: Bulletin[] = []
   const bodies = new Map<string, FeedText>()
   const authorized = new Map<string, FeedText>()
+  const reporting = new Map<string, string>()
   for (const source of sources) {
     if (localOnly && source.area === state) continue
     try {
@@ -203,6 +253,7 @@ export async function refreshNews(db: DatabaseSync, now = Date.now(), load = dow
       candidates.push(...extract(source, await load(source), now, batch))
       for (const [url, text] of batch) {
         bodies.set(url, text)
+        if (reporter?.feeds.has(source.url)) reporting.set(url, text.body)
         if (licensedFeeds.includes(source.url) && text.fullText) authorized.set(url, text)
       }
     } catch (error) {
@@ -234,6 +285,7 @@ export async function refreshNews(db: DatabaseSync, now = Date.now(), load = dow
   const update = db.prepare(`UPDATE daily_news SET headline = json_set(headline, '$.summary', ?)
     WHERE url = ? AND json_extract(headline, '$.summary') IS NULL`)
   for (const story of currentNews(db, now)) {
+    if (story.articleSlug) continue
     const body = bodies.get(story.url)?.body
     if (story.summary || !body) continue
     try {
@@ -244,8 +296,14 @@ export async function refreshNews(db: DatabaseSync, now = Date.now(), load = dow
     }
   }
   for (const story of currentNews(db, now)) {
+    if (story.articleSlug) continue
+    const input = reporting.get(story.url)
+    if (reporter && input) {
+      await reportStory(db, now, story, input, reporter)
+      continue
+    }
     const text = authorized.get(story.url)
-    if (!story.articleSlug && text) publishFullStory(db, story, text)
+    if (text) publishFullStory(db, story, text)
   }
 }
 
