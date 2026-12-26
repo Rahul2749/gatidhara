@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { articlePath, categories, type Article, type Draft } from '../../shared/article'
+import { articlePath, categories, type Article, type Draft, type Bulletin } from '../../shared/article'
 import type { Revision } from '../../shared/admin'
 import { post, request } from './adminRequest'
 import { Story } from './News'
@@ -29,6 +29,7 @@ export function Articles({ close }: { close: () => void }) {
   const [list, setList] = useState<Listing[]>()
   const [record, setRecord] = useState<Draft>()
   const [issues, setIssues] = useState<Revision[]>([])
+  const [stories, setStories] = useState<Bulletin[]>([])
   const [dirty, setDirty] = useState(false)
   const [preview, setPreview] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -42,6 +43,16 @@ export function Articles({ close }: { close: () => void }) {
       .catch(problem => { if (!controller.signal.aborted) setError(problem.message) })
     return () => controller.abort()
   }, [record])
+
+  useEffect(() => {
+    if (!record?.id) return
+    const controller = new AbortController()
+    fetch('/api/daily-news', { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.ok ? response.json() : [])
+      .then(items => { if (!controller.signal.aborted) setStories(items) })
+      .catch(() => { if (!controller.signal.aborted) setStories([]) })
+    return () => controller.abort()
+  }, [record?.id])
 
   useEffect(() => {
     if (!dirty) return
@@ -172,6 +183,15 @@ export function Articles({ close }: { close: () => void }) {
       <div>
         <div className="desk-card">
           <h2>प्रकाशन</h2>
+          <label>दैनिक खबर से जोड़ें · वैकल्पिक
+            <select value={draft.dailyUrl ?? ''} onChange={e => change({ dailyUrl: e.target.value || undefined })}>
+              <option value="">कोई खबर नहीं</option>
+              {draft.dailyUrl && !stories.some(item => item.url === draft.dailyUrl) &&
+                <option value={draft.dailyUrl}>पहले से जुड़ी खबर</option>}
+              {stories.map(item => <option key={item.url} value={item.url}
+                disabled={!!item.articleSlug && item.articleSlug !== draft.slug}>{item.title}</option>)}
+            </select>
+          </label>
           <label>श्रेणी<select value={draft.category} onChange={e => change({ category: e.target.value })}>
             {categories.map(name => <option key={name}>{name}</option>)}</select></label>
           <label>लेखक<input value={draft.author} maxLength={120} onChange={e => change({ author: e.target.value })} /></label>

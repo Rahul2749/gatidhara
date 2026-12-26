@@ -72,12 +72,15 @@ function DailyNews({ stories }: { stories: DailyStory[] }) {
     <h2 id="daily-heading">महाराष्ट्र की खबरें संक्षेप में</h2>
     {stories.map(story => <article key={story.url}>
       <small>{story.area}　/　{story.topic === 'कानून' ? 'कानून और नीति' : story.topic}</small>
-      <h3 lang={story.language}>{story.title}</h3>
+      <h3 lang={story.language}>{story.articleSlug
+        ? <a href={articlePath(story.articleSlug)}>{story.title}</a> : story.title}</h3>
       {story.summary && <p lang="hi">{story.summary}</p>}
       <div><time dateTime={story.publishedAt}>
         {date.format(new Date(story.publishedAt))} · {time.format(new Date(story.publishedAt))}
       </time>
-        <a href={story.url} target="_blank" rel="noopener noreferrer">मूल खबर पढ़ें ↗</a>
+        {story.articleSlug
+          ? <a className="full-story" href={articlePath(story.articleSlug)}>पूरी खबर पढ़ें →</a>
+          : <a href={story.url} target="_blank" rel="noopener noreferrer">मूल खबर पढ़ें ↗</a>}
       </div>
     </article>)}
   </section>
@@ -135,6 +138,8 @@ export function Story({ item, issue, related, preview = false }: { item: Article
         {printed && <a className="print-link" href={issuePath(printed.date, item.page)}>ई-पेपर में पढ़ें　 ·　 पृष्ठ {item.page} ↗</a>}
         {item.image && <figure><Photo item={item} preview={preview} /><figcaption>{item.caption}</figcaption></figure>}
         <div className="article-copy" style={{ fontSize: size }}>{item.body}</div>
+        {item.dailyUrl && <p><a className="original-story" href={item.dailyUrl}
+          target="_blank" rel="noopener noreferrer">मूल खबर पढ़ें ↗</a></p>}
         <a href={topicPath(item.category)}>← {item.category} की और खबरें</a>
       </div>
       <div>

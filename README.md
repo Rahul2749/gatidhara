@@ -23,6 +23,12 @@ Each headline has an original link. The collector extracts one or two relevant s
 
 The daily list is separate from the publishing desk. If sources fail, readers can still see the last edition until its headlines reach 48 hours old. Set `DAILY_NEWS=off` and restart to stop collecting. Run `node --test scripts/daily.test.ts` to check the selection, translation and rollover logic offline.
 
+### Full stories on Gatidhara
+
+In the article editor, choose **दैनिक खबर से जोड़ें** to connect your own article to a daily headline. Publishing activates **पूरी खबर पढ़ें** on the home page. The link goes to a permanent `/news/` page with the original link below the text. Withdrawing the publication removes the internal link. A saved draft does not replace the published story.
+
+For automatic republication, configure `DAILY_FULL_TEXT_FEEDS` in the server environment only for specific feeds licensed to supply complete articles with the required credits. Use comma-separated exact feed URLs from `server/daily.ts`. The default list is empty. The next collection checks existing headlines as well. Only RSS `content:encoded` or JSON-LD `articleBody` can populate the reader. It imports plain text in its original language, skips short or visibly truncated entries, and leaves a Hindi brief above the story when available. Descriptions remain summary-only. Imported articles are managed in the publishing desk and stay available after the daily headlines rotate. To stop an import, remove its feed setting, restart the service and unpublish any previously published copies as needed.
+
 ## Publish an article
 
 1. Sign in at `/admin`, choose **Manage articles**, then **नया लेख**. Enter the headline and review the generated Hindi or Latin slug. The first save fixes the URL.

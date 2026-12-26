@@ -1,5 +1,6 @@
-export const categories = ['महाराष्ट्र', 'देश', 'दुनिया', 'शिक्षा', 'खेल', 'विज्ञान', 'पर्यटन', 'व्यापार', 'राजनीति', 'मनोरंजन', 'संपादकीय']
+export const categories = ['महाराष्ट्र', 'देश', 'दुनिया', 'शिक्षा', 'कानून', 'खेल', 'विज्ञान', 'पर्यटन', 'व्यापार', 'राजनीति', 'मनोरंजन', 'संपादकीय']
 export type Article = {
+  dailyUrl?: string
   title: string
   summary: string
   slug: string
@@ -21,6 +22,7 @@ export type Draft = {
 }
 export type Headline = Omit<Article, 'body'>
 export type Bulletin = {
+  articleSlug?: string
   title: string
   summary?: string
   url: string

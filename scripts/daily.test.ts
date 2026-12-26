@@ -115,3 +115,46 @@ test('backfill Marathi stories and reuse cached Hindi briefs without retaining t
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('daily cards resolve only published articles and never import teasers or republish withdrawals', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'reader-test-'))
+  const db = openDatabase(folder)
+  try {
+    const feed = sources.find(source => source.url.includes('state/maharashtra'))!
+    const title = 'तुमसर में छात्रों के लिए नया वाचनालय'
+    const paragraph = 'वाचनालय में स्कूली बच्चों के लिए अलग अध्ययन कक्ष और संदर्भ पुस्तकों की व्यवस्था की गई है।'
+    const end = 'प्रतियोगी परीक्षाओं की तैयारी करने वाले छात्र भी शाम को यहाँ आकर पढ़ सकेंगे।'
+    let field = 'description'
+    const load = async (source: typeof sources[number]) => {
+      if (source !== feed) return source.format === 'rss' ? rss('अलग विषय पर खबर') :
+        '<script type="application/ld+json">[{"@type":"NewsArticle"}]</script>'
+      return rss(title).replace('</item>', `<dc:creator>लेखक</dc:creator><${field}><![CDATA[
+        <p>${paragraph}</p><script>alert(1)</script><p>${paragraph}</p><p>${paragraph}</p>
+        <a href="https://invalid.example/">पढ़ें</a><p>${end}</p>]]></${field}></item>`)
+    }
+    const check = (allowed: string[]) => refreshNews(db, now, load, undefined, allowed)
+    await check([feed.url])
+    assert(!currentNews(db, now)[0].articleSlug)
+    field = 'content:encoded'
+    await check([])
+    assert(!currentNews(db, now)[0].articleSlug)
+    await check([feed.url])
+    const [item] = currentNews(db, now)
+    assert(item.articleSlug)
+    const row = db.prepare('SELECT live FROM articles WHERE slug = ?').get(item.articleSlug)!
+    const article = JSON.parse(String(row.live))
+    assert.equal(article.dailyUrl, item.url)
+    assert.equal(article.author, 'लेखक')
+    assert(article.body.endsWith(end))
+    assert(!/alert|https:|<script/.test(article.body))
+    db.exec("UPDATE articles SET draft = json_set(draft, '$.title', 'मसौदा')")
+    assert.equal(currentNews(db, now)[0].articleSlug, item.articleSlug)
+    db.exec('UPDATE articles SET live = NULL')
+    await check([feed.url])
+    assert(!currentNews(db, now)[0].articleSlug)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM articles').get()?.n, 1)
+  } finally {
+    db.close()
+    rmSync(folder, { recursive: true, force: true })
+  }
+})

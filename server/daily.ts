@@ -1,6 +1,8 @@
 import { XMLParser } from 'fast-xml-parser'
+import { randomUUID } from 'node:crypto'
+import { convert } from 'html-to-text'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Bulletin } from '../shared/article.ts'
+import type { Article, Bulletin } from '../shared/article.ts'
 import { hindiBrief, translateMarathi } from './brief.ts'
 
 const hour = 3600000
@@ -38,7 +40,8 @@ function metadata(source: Source, text: string) {
     const items = parser.parse(text).rss?.channel?.item
     if (!items) throw Error('Missing RSS items')
     return [items].flat().map(item => ({
-      title: item.title, url: item.link, date: item.pubDate, body: item['content:encoded'] || item.description
+      title: item.title, url: item.link, date: item.pubDate, body: item['content:encoded'] || item.description,
+      fullText: item['content:encoded'], author: item['dc:creator']
     }))
   }
   const items = []
@@ -47,7 +50,8 @@ function metadata(source: Source, text: string) {
     try {
       for (const row of [JSON.parse(match[1])].flat()) {
         if (row?.['@type'] === 'NewsArticle') {
-          items.push({ title: row.headline, url: row.url, date: row.datePublished, body: row.articleBody || row.description })
+          items.push({ title: row.headline, url: row.url, date: row.datePublished, body: row.articleBody || row.description,
+            fullText: row.articleBody, author: row.author?.name })
         }
       }
     } catch { /* Another metadata block may still be usable. */ }
@@ -62,7 +66,9 @@ function topicOf(title: string): Bulletin['topic'] | undefined {
   if (/राजकारण|राजनीति|राजकीय|चुनाव|निवडण|मतदान|मतदार|विधानसभा|विधान परिषद|लोकसभा|राज्यसभा|विधायक|आमदार|सांसद|खासदार|मुख्यमंत्री|मंत्रिमंडल|मंत्रिमंडळ|मंत्रीमंडळ|विपक्ष|विरोधी पक्ष|ग्रामपंचायत|नगरपरिषद|नगर परिषद|महापालिका|भाजप|कांग्रेस|काँग्रेस|राकांपा|राष्ट्रवादी|शिवसेना|मनसे|पक्षाध्यक्ष|महायुती|महाविकास आघाडी|राज ठाकरे|उद्धव ठाकरे/.test(title)) return 'राजनीति'
 }
 
-export function extract(source: Source, text: string, now: number, bodies?: Map<string, string>): Bulletin[] {
+type FeedText = { body: string; fullText?: string; author?: string }
+
+export function extract(source: Source, text: string, now: number, bodies?: Map<string, FeedText>): Bulletin[] {
   const stories: Bulletin[] = []
   for (const row of metadata(source, text)) {
     if (typeof row.title !== 'string' || typeof row.url !== 'string' || typeof row.date !== 'string') continue
@@ -86,7 +92,9 @@ export function extract(source: Source, text: string, now: number, bodies?: Map<
     }
     const topic = topicOf(title)
     if (!topic) continue
-    if (typeof row.body === 'string' && row.body.trim()) bodies?.set(url.href, row.body)
+    if (typeof row.body === 'string' && row.body.trim()) {
+      bodies?.set(url.href, { body: row.body, fullText: row.fullText, author: row.author })
+    }
     stories.push({ title, url: url.href, publishedAt: new Date(published).toISOString(),
       source: source.name, language: source.language, area: tumsar ? 'तुमसर' : local ? district : source.area, topic })
   }
@@ -141,31 +149,62 @@ async function download(source: Source) {
 
 export function currentNews(db: DatabaseSync, now: number) {
   const day = ist(now).slice(0, 10)
-  const rows = db.prepare(`SELECT headline FROM daily_news
-    WHERE day = (SELECT MAX(day) FROM daily_news WHERE day <= ?) ORDER BY rowid`).all(day)
+  const rows = db.prepare(`SELECT headline, slug FROM daily_news
+    LEFT JOIN articles ON json_extract(articles.live, '$.dailyUrl') = daily_news.url
+    WHERE day = (SELECT MAX(day) FROM daily_news WHERE day <= ?) ORDER BY daily_news.rowid`).all(day)
   return rows
-    .map(row => JSON.parse(String(row.headline)) as Bulletin)
+    .map(row => ({ ...JSON.parse(String(row.headline)), articleSlug: row.slug ?? undefined }) as Bulletin)
     .filter(item => now - Date.parse(item.publishedAt) <= 48 * hour)
     .sort((a, b) => priority(b) - priority(a) || b.publishedAt.localeCompare(a.publishedAt))
 }
 
-export async function refreshNews(db: DatabaseSync, now = Date.now(), load = download, translate = translateMarathi) {
+// Only feeds explicitly licensed for full publication can supply an automatic reader.
+function publishFullStory(db: DatabaseSync, story: Bulletin, text: FeedText) {
+  if (!text.fullText || typeof text.fullText !== 'string' || text.fullText.length > 100000) return
+  if (db.prepare("SELECT 1 FROM articles WHERE json_extract(draft, '$.dailyUrl') = ?").get(story.url)) return
+  const body = convert(text.fullText, {
+    wordwrap: false,
+    selectors: ['img', 'figure', 'nav', 'aside', 'footer', 'iframe', 'script', 'style'].map(selector =>
+      ({ selector, format: 'skip' })).concat([{ selector: 'a', format: 'inline' }])
+  }).trim()
+  if (body.length < 250 || /(?:…|\.{3}|read more|आगे पढ़ें|पुढे वाचा)\s*$/i.test(body)) return
+  const id = randomUUID()
+  const article: Article = {
+    dailyUrl: story.url, slug: 'daily-' + id, title: story.title, publishedAt: story.publishedAt,
+    author: typeof text.author === 'string' ? text.author.trim().slice(0, 120) : '',
+    category: story.topic, body, summary: story.summary || '',
+    image: '', alt: '', caption: '', issue: '', page: 1
+  }
+  const snapshot = JSON.stringify(article)
+  db.prepare('INSERT OR IGNORE INTO articles (id, slug, draft, live) VALUES (?, ?, ?, ?)')
+    .run(id, article.slug, snapshot, snapshot)
+}
+
+export async function refreshNews(db: DatabaseSync, now = Date.now(), load = download, translate = translateMarathi,
+  licensedFeeds = (process.env.DAILY_FULL_TEXT_FEEDS || '').split(',').map(url => url.trim()).filter(Boolean)) {
   const day = ist(now).slice(0, 10)
   const published = db.prepare('SELECT headline FROM daily_news WHERE day = ?').all(day)
     .map(row => JSON.parse(String(row.headline)) as Bulletin)
   // Editions saved before summaries were introduced also need their original feed text.
-  const pending = currentNews(db, now).filter(item => !item.summary)
+  const pending = currentNews(db, now).filter(item => !item.summary || (!item.articleSlug &&
+    licensedFeeds.some(feed => URL.canParse(feed) && new URL(feed).host === new URL(item.url).host)))
   if (published.length >= 5 && !pending.length) return
   const localOnly = published.length === 4 && published.every(item => item.area === state) && !pending.length
   const cutoff = ist(now - 7 * 24 * hour).slice(0, 10)
   const previous = db.prepare('SELECT headline FROM daily_news WHERE day < ? AND day >= ?').all(day, cutoff)
     .map(row => JSON.parse(String(row.headline)) as Bulletin)
   const candidates: Bulletin[] = []
-  const bodies = new Map<string, string>()
+  const bodies = new Map<string, FeedText>()
+  const authorized = new Map<string, FeedText>()
   for (const source of sources) {
     if (localOnly && source.area === state) continue
     try {
-      candidates.push(...extract(source, await load(source), now, bodies))
+      const batch = new Map<string, FeedText>()
+      candidates.push(...extract(source, await load(source), now, batch))
+      for (const [url, text] of batch) {
+        bodies.set(url, text)
+        if (licensedFeeds.includes(source.url) && text.fullText) authorized.set(url, text)
+      }
     } catch (error) {
       console.warn('Daily news:', source.url, error instanceof Error ? error.message : 'Source unavailable')
     }
@@ -195,7 +234,7 @@ export async function refreshNews(db: DatabaseSync, now = Date.now(), load = dow
   const update = db.prepare(`UPDATE daily_news SET headline = json_set(headline, '$.summary', ?)
     WHERE url = ? AND json_extract(headline, '$.summary') IS NULL`)
   for (const story of currentNews(db, now)) {
-    const body = bodies.get(story.url)
+    const body = bodies.get(story.url)?.body
     if (story.summary || !body) continue
     try {
       const summary = await hindiBrief(story.title, body, story.language, translate)
@@ -203,6 +242,10 @@ export async function refreshNews(db: DatabaseSync, now = Date.now(), load = dow
     } catch (error) {
       console.warn('Hindi brief:', error instanceof Error ? error.message : 'Translation unavailable')
     }
+  }
+  for (const story of currentNews(db, now)) {
+    const text = authorized.get(story.url)
+    if (!story.articleSlug && text) publishFullStory(db, story, text)
   }
 }
 

@@ -61,6 +61,8 @@ export function openDatabase(directory: string) {
     CREATE INDEX IF NOT EXISTS articles_by_category ON articles(category, publication DESC);
     CREATE INDEX IF NOT EXISTS articles_by_page ON articles(edition, page);
     CREATE INDEX IF NOT EXISTS articles_by_image ON articles(image);
+    CREATE UNIQUE INDEX IF NOT EXISTS articles_by_daily_story ON articles(json_extract(live, '$.dailyUrl'))
+      WHERE json_extract(live, '$.dailyUrl') IS NOT NULL;
   `)
   return db
 }

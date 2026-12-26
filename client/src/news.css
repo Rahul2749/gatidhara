@@ -28,6 +28,10 @@ body:has(.news) { background:white }
 .daily time { color:#526278; font-size:14px }
 .daily a { font-weight:bold; color:var(--navy); padding:9px 0 }
 .daily a:hover { text-decoration:underline; text-underline-offset:5px }
+.daily h3 a { color:inherit; padding:0 }
+.daily .full-story, .news .original-story { color:var(--red); font-weight:700 }
+.news .original-story { display:inline-block; padding:10px 0; text-decoration:underline; text-underline-offset:5px }
+.desk select { max-width:100%; min-width:0 }
 .front.single { display:block; margin-top:24px }
 .single .edition-box { display:flex; justify-content:center; gap:5%; align-items:center; text-align:left }
 .single .edition-box > a { width:min(40%,320px) }

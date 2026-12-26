@@ -23,6 +23,11 @@ function readDraft(value: unknown): Article | undefined {
   }
   if (!Number.isSafeInteger(data.page) || Number(data.page) < 1) return
   const article = { ...result, page: Number(data.page) } as Article
+  if (data.dailyUrl) {
+    if (typeof data.dailyUrl !== 'string' || data.dailyUrl.length > 1800 || !URL.canParse(data.dailyUrl)
+      || new URL(data.dailyUrl).protocol !== 'https:') return
+    article.dailyUrl = data.dailyUrl
+  }
   if (!article.title || !categories.includes(article.category)
     || !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*$/u.test(article.slug)
     || !Number.isFinite(Date.parse(article.publishedAt))) return
@@ -98,6 +103,10 @@ export function articles(db: DatabaseSync, storage: Storage, spool: string) {
     }
     if ((current?.version ?? 0) !== version) return fail('This draft changed. Reload before saving.', 409)
     if (current && current.slug !== article.slug) return fail('Saved URLs cannot change.')
+    if (article.dailyUrl && !db.prepare('SELECT 1 FROM daily_news WHERE url = ?').get(article.dailyUrl)
+      && db.prepare("SELECT json_extract(draft, '$.dailyUrl') AS url FROM articles WHERE id = ?").get(id)?.url !== article.dailyUrl) {
+      return fail('कृपया सूची से खबर चुनें।')
+    }
     if (db.prepare('SELECT 1 FROM articles WHERE slug = ? AND id != ?').get(article.slug, id)) {
       return fail('This URL is already taken.', 409)
     }
@@ -107,6 +116,8 @@ export function articles(db: DatabaseSync, storage: Storage, spool: string) {
     const snapshot = JSON.stringify(article)
     let live = current?.live ?? null
     if (action === 'publish') {
+      if (article.dailyUrl && db.prepare("SELECT 1 FROM articles WHERE json_extract(live, '$.dailyUrl') = ? AND id != ?")
+        .get(article.dailyUrl, id)) return fail('इस खबर से एक प्रकाशित लेख पहले से जुड़ा है।', 409)
       if (!article.body || !article.author || (article.image && !article.alt)) {
         return fail('लेख, लेखक और तस्वीर का वैकल्पिक पाठ भरें।')
       }
